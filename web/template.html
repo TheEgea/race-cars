@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src blob:; style-src 'unsafe-inline'; img-src data:">
+<title>Unseen Tracks: cars that learn to drive</title>
+<style>
+:root{
+  --bg:#f2eee4; --panel:#fbf9f3; --ink:#1c232e; --muted:#667080; --line:#d8d1c0;
+  --grass:#e6e1d0; --road:#fffdf7; --edge:#1c232e; --centre:#c9c1ac;
+  --accent:#d9481c; --accent-ink:#fff; --speck:#d9d2bd; --runoff:#d6cfb8; --skid:rgba(40,30,25,.11); --cool:#0f7c78; --car:#3b4a63; --ok:#1d7a46;
+}
+:root[data-theme="dark"]{
+  --bg:#0e1319; --panel:#161d26; --ink:#e9e5da; --muted:#93a0b2; --line:#2b3644;
+  --grass:#121922; --road:#263140; --edge:#8d9bb0; --centre:#3a485b;
+  --accent:#ff7a45; --accent-ink:#17100c; --speck:#1b2530; --runoff:#1d2733; --skid:rgba(0,0,0,.28); --cool:#4fd1c5; --car:#b8c4d6; --ok:#5ad08a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between}
+h1{margin:0;font-size:clamp(1.6rem,5vw,2.4rem);letter-spacing:-.02em;line-height:1.1;font-weight:800}
+h1 span{color:var(--accent)}
+.lead{margin:8px 0 0;max-width:62ch;color:var(--muted)}
+.tools{display:flex;gap:8px}
+button,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer;min-height:40px}
+button:hover{border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650}
+button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:18px 0 12px}
+nav button{font-weight:650;line-height:1.2;padding:7px 6px}
+@media (max-width:560px){nav{grid-template-columns:repeat(2,1fr)}}
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+@media (max-width:880px){main{grid-template-columns:minmax(0,1fr)}}
+.stage,.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px}
+canvas{display:block;width:100%;height:auto}
+#track{aspect-ratio:10/7;border-radius:8px;background:var(--grass)}
+#track.drawing{touch-action:none;cursor:crosshair}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.msg{min-height:3em;margin:8px 2px 0;font-size:.95rem}
+.panel h2{font-size:.95rem;margin:12px 0 4px}
+.panel h2:first-child{margin-top:0}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.stat b{display:block;font-size:1.35rem;font-variant-numeric:tabular-nums}
+.stat small{color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+[hidden]{display:none!important}
+label.row{display:block;margin:8px 0;font-size:.95rem}
+label.row output{float:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.panel select{width:100%}
+.legend{font-size:.85rem;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px}
+.legend i.ramp{width:56px;margin:0 2px;background:linear-gradient(90deg,hsl(215 90% 52%),hsl(123 90% 45%),hsl(30 90% 52%))}
+#goal{max-width:100%}
+footer{color:var(--muted);font-size:.9rem;margin-top:18px;max-width:75ch}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Unseen <span>Tracks</span></h1>
+      <p class="lead" data-t="lead"></p>
+    </div>
+    <div class="tools">
+      <button id="lang" type="button"></button>
+      <button id="theme" type="button" aria-label="Theme">◐</button>
+    </div>
+  </header>
+  <nav>
+    <button type="button" data-tab="train" data-t="tabTrain"></button>
+    <button type="button" data-tab="new" data-t="tabNew"></button>
+    <button type="button" data-tab="draw" data-t="tabDraw"></button>
+    <button type="button" data-tab="story" data-t="tabStory"></button>
+  </nav>
+  <main>
+    <section class="stage">
+      <canvas id="track" width="1000" height="700"></canvas>
+
+      <div class="bar" data-for="train">
+        <button id="run" type="button" class="primary"></button>
+        <button id="restart" type="button" data-t="restart"></button>
+        <span data-t="speed"></span>
+        <button type="button" data-live="1">1×</button>
+        <button type="button" data-live="5">5×</button>
+        <button type="button" data-live="20">20×</button>
+        <button type="button" data-live="0">Turbo</button>
+      </div>
+      <div class="bar" data-for="train">
+        <label><span data-t="goal"></span> <select id="goal"></select></label>
+      </div>
+      <div class="bar" data-for="train">
+        <button id="newTrack" type="button" data-t="newTrack"></button>
+        <button id="goDraw" type="button" data-t="goDraw"></button>
+        <button id="goTest" type="button" data-t="goTest"></button>
+      </div>
+      <div class="bar" data-for="new draw">
+        <span data-t="driver"></span>
+        <select id="driver"></select>
+      </div>
+      <div class="bar" data-for="new">
+        <select id="group"></select>
+        <button id="prev" type="button">‹</button>
+        <button id="next" type="button">›</button>
+        <button id="random" type="button" class="primary" data-t="random"></button>
+        <button id="again" type="button" data-t="again"></button>
+      </div>
+      <div class="bar" data-for="draw">
+        <button id="release" type="button" class="primary" data-t="release"></button>
+        <button id="trainHere" type="button" data-t="trainHere"></button>
+        <button id="clear" type="button" data-t="clear"></button>
+        <button id="example" type="button" data-t="example"></button>
+        <label><span data-t="width"></span> <input id="width" type="range" min="22" max="36" value="29"></label>
+      </div>
+      <div class="bar" data-for="story">
+        <button id="evoPlay" type="button" class="primary"></button>
+        <button id="evoPrev" type="button">‹</button>
+        <button id="evoNext" type="button">›</button>
+        <input id="evoGen" type="range" min="0" value="0" aria-label="Generation">
+      </div>
+      <div class="bar" data-for="new draw story">
+        <span data-t="speed"></span>
+        <button type="button" data-speed="1">1×</button>
+        <button type="button" data-speed="3">3×</button>
+        <button type="button" data-speed="8">8×</button>
+      </div>
+      <div class="bar">
+        <button id="follow" type="button" aria-pressed="false" data-t="follow"></button>
+        <span class="legend"><span data-t="trailSlow"></span> <i class="ramp"></i> <span data-t="trailFast"></span> <i style="background:#ff3b47"></i><span data-t="trailBrake"></span></span>
+      </div>
+      <p class="msg" id="msg" role="status"></p>
+    </section>
+
+    <aside class="panel">
+      <div class="stats" id="stats"></div>
+
+      <div data-for="train">
+        <div id="timeBox">
+          <h2 data-t="timeChart"></h2>
+          <canvas id="times" width="560" height="260"></canvas>
+          <div class="legend"><i style="background:var(--accent)"></i><span data-t="legLap"></span><i style="background:var(--muted)"></i><span data-t="legFirst"></span><i style="background:var(--cool)"></i><span data-t="legChamp"></span></div>
+        </div>
+        <h2 data-t="liveChart"></h2>
+        <canvas id="live" width="560" height="260"></canvas>
+        <div class="legend"><i style="background:var(--accent)"></i><span data-t="legBest"></span><i style="background:var(--cool)"></i><span data-t="legFinish"></span><i style="background:var(--ok)"></i><span data-t="legExam"></span></div>
+        <h2 data-t="setup"></h2>
+        <label class="row"><span data-t="startFrom"></span><select id="start"></select></label>
+        <label class="row"><span data-t="popSize"></span><output id="popOut"></output><input id="pop" type="range" min="20" max="300" step="10" value="100"></label>
+        <label class="row"><span data-t="mutation"></span><output id="sigmaOut"></output><input id="sigma" type="range" min="0" max="100" value="62"></label>
+        <h2 data-t="brain"></h2>
+        <div class="grid2">
+          <button id="save" type="button" data-t="save"></button>
+          <button id="load" type="button" data-t="load"></button>
+          <button id="download" type="button" data-t="download"></button>
+          <button id="upload" type="button" data-t="upload"></button>
+        </div>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <p id="brainMsg" class="legend" role="status"></p>
+      </div>
+      <div data-for="story">
+        <h2 data-t="chartTitle"></h2>
+        <canvas id="chart" width="560" height="260"></canvas>
+        <h2 data-t="chartTime"></h2>
+        <canvas id="chartTime" width="560" height="260"></canvas>
+      </div>
+      <div data-for="new">
+        <h2 data-t="examTitle"></h2>
+        <p id="examInfo"></p>
+        <button id="exam" type="button" data-t="examRun"></button>
+        <p id="examOut" role="status"></p>
+      </div>
+      <div data-for="train new draw">
+        <h2 data-t="netTitle"></h2>
+        <canvas id="net" width="560" height="420"></canvas>
+      </div>
+    </aside>
+  </main>
+  <footer data-t="foot"></footer>
+</div>
+<script>const DATA = /*DATA*/null;</script>
+<script id="sim-src">/*SIM*/</script>
+<script>/*RENDER*/</script>
+<script id="trainer-src">/*TRAINER*/</script>
+<script>/*APP*/</script>
+</body>
+</html>
